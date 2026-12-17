@@ -1,0 +1,6 @@
+# laptop: simulator, live map, plots
+numpy
+matplotlib
+# on the boat (drivers)
+pyserial
+smbus  # on Raspberry Pi OS: sudo apt install python3-smbus

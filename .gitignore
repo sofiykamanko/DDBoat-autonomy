@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*~
+.DS_Store
+.venv/
+.ipynb_checkpoints/
+logs/
+boat_logs/
+sim_results/
+nav_calib.json

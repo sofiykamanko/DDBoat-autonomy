@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DDBoat — симулятор</title>
+<style>
+:root {
+  --bg: #f4f6f8; --panel: #ffffff; --ink: #1c2530; --muted: #6b7785; --line: #dde3ea;
+  --water1: #e3f0fb; --water2: #cfe5f6; --grid: rgba(40,80,120,.13); --gridtxt: rgba(40,80,120,.55);
+  --boat: #1f4e79; --trail: #2f7fc1; --est: #e07b00; --home: #7a3fb5; --fix: rgba(90,100,110,.55);
+  --good: #2e8b57; --warn: #c98200; --bad: #c0392b; --chip: #e9eef3;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12171d; --panel: #1b222b; --ink: #e6ebf0; --muted: #8b97a5; --line: #2b3541;
+    --water1: #112334; --water2: #0e1c2b; --grid: rgba(150,190,230,.12); --gridtxt: rgba(150,190,230,.5);
+    --boat: #8cc4f5; --trail: #4aa3e8; --est: #ffa63d; --home: #b98af0; --fix: rgba(200,210,220,.5);
+    --chip: #26303b;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; }
+.app { display: grid; grid-template-columns: 1fr 340px; height: 100%; }
+.map { position: relative; min-width: 0; }
+canvas { display: block; width: 100%; height: 100%; }
+.side { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 14px 16px 24px; }
+h1 { font-size: 16px; margin: 0 0 10px; display: flex; align-items: center; gap: 10px; }
+h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
+.chip { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--chip); font-weight: 600; font-size: 12px; }
+.chip.GO { background: #d5efe0; color: #1d6b43; } .chip.TURN { background: #fbe9c4; color: #8a5a00; }
+.chip.HOME { background: #e6d9f5; color: #55238f; } .chip.MANUAL { background: #d4e6f9; color: #1c5a96; }
+.chip.SPINTEST { background: #f8d9e6; color: #8f2457; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+.kv { display: flex; justify-content: space-between; gap: 8px; } .kv span:first-child { color: var(--muted); }
+.kv b { font-variant-numeric: tabular-nums; }
+.bars { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; }
+.bar { position: relative; height: 10px; background: var(--chip); border-radius: 5px; overflow: hidden; }
+.bar i { position: absolute; top: 0; bottom: 0; background: var(--trail); }
+.bar::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--muted); }
+.btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+button { font: inherit; border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 8px;
+  padding: 7px 4px; cursor: pointer; }
+button:hover { border-color: var(--trail); }
+button kbd { display: block; font: 11px ui-monospace, Menlo, monospace; color: var(--muted); }
+button.stop { background: #f6d6d2; color: #8a2217; border-color: #e8b3ac; }
+@media (prefers-color-scheme: dark) { button.stop { background: #4a2420; color: #ffb4a9; border-color: #6b3630; } }
+label { display: grid; grid-template-columns: 1fr 64px; gap: 8px; align-items: center; margin: 4px 0; }
+label.sl { grid-template-columns: 112px 1fr 44px; }
+label span.v { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+input[type=number] { width: 100%; font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg); color: var(--ink); }
+input[type=range] { width: 100%; }
+#log { height: 190px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 8px; font: 12px/1.45 ui-monospace, Menlo, monospace; }
+#log div { padding: 1px 0; }
+.legend { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--muted);
+  background: color-mix(in srgb, var(--panel) 80%, transparent); padding: 6px 10px; border-radius: 8px; line-height: 1.6; }
+.legend i { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
+.overlay { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; font-size: 18px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent); }
+.hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+@media (max-width: 820px) { .app { grid-template-columns: 1fr; grid-template-rows: 60vh auto; height: auto; min-height: 100%; }
+  .side { border-left: 0; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="map">
+    <canvas id="cv"></canvas>
+    <div class="legend">
+      <div><i style="border-color:var(--boat)"></i>човен (справжнє положення і напрям)</div>
+      <div><i style="border-color:var(--est);border-top-style:dashed"></i>курс, який «думає» човен (гіроскоп + GPS)</div>
+      <div><i style="border-color:var(--trail)"></i>пройдений шлях &nbsp; <b style="color:var(--fix)">•</b> точки GPS (з шумом)</div>
+      <div><i style="border-color:var(--home);border-top-style:dashed"></i>«дім» (де човен вважає, що старт) &nbsp; <b>+</b> справжній старт</div>
+    </div>
+    <div class="overlay" id="ov">Калібрую гіроскоп…</div>
+  </div>
+  <div class="side">
+    <h1>DDBoat <span class="chip" id="mode">…</span></h1>
+    <div class="grid2">
+      <div class="kv"><span>курс (справжній)</span><b id="hd">–</b></div>
+      <div class="kv"><span>курс (оцінка)</span><b id="eh">–</b></div>
+      <div class="kv"><span>швидкість</span><b id="sp">–</b></div>
+      <div class="kv"><span>до дому</span><b id="ds">–</b></div>
+      <div class="kv"><span>GPS (вік)</span><b id="ga">–</b></div>
+      <div class="kv"><span>шкала гіро</span><b id="gs">–</b></div>
+    </div>
+    <div class="bars" style="margin-top:10px">
+      <span>лівий</span><div class="bar"><i id="bl"></i></div>
+      <span>правий</span><div class="bar"><i id="br"></i></div>
+    </div>
+
+    <h2>Керування</h2>
+    <div class="btns">
+      <button data-k="g">Прямо<kbd>G</kbd></button>
+      <button data-k="j">Ліворуч<kbd>J</kbd></button>
+      <button data-k="l">Праворуч<kbd>L</kbd></button>
+      <button data-k="u">Розворот<kbd>U</kbd></button>
+      <button data-k="h">Додому<kbd>H</kbd></button>
+      <button data-k="b">Дім тут<kbd>B</kbd></button>
+      <button data-k="z">Гіро Z<kbd>Z</kbd></button>
+      <button data-k="k">Шкала K<kbd>K</kbd></button>
+      <button data-k="y">Spin-тест<kbd>Y</kbd></button>
+      <button class="stop" data-k=" " style="grid-column: span 3">СТОП<kbd>пробіл</kbd></button>
+    </div>
+    <p class="hint">Вручну: W/S газ, A/D поворот, C вирівняти (кроки по 25, «липкі», як у client.py).</p>
+    <label>Кут J / L, ° <input type="number" id="angle" value="90"></label>
+    <label>Газ для G <input type="number" id="cruise" value="80"></label>
+
+    <h2>Середовище (можна міняти наживо)</h2>
+    <label class="sl">течія, м/с <input type="range" id="e_cur" min="0" max="0.4" step="0.01" value="0"><span class="v" id="e_curv">0</span></label>
+    <label class="sl">напрям течії, ° <input type="range" id="e_dir" min="0" max="359" step="1" value="90"><span class="v" id="e_dirv">90</span></label>
+    <label class="sl">шум GPS, м <input type="range" id="e_gps" min="0" max="6" step="0.1" value="1.2"><span class="v" id="e_gpsv">1.2</span></label>
+    <label class="sl">гіро ×(реально) <input type="range" id="e_gain" min="0.5" max="1.5" step="0.01" value="1"><span class="v" id="e_gainv">1</span></label>
+    <label class="sl">мертва зона мотора <input type="range" id="e_dead" min="0" max="80" step="1" value="0"><span class="v" id="e_deadv">0</span></label>
+    <div class="btns" style="grid-template-columns:1fr 1fr; margin-top:8px">
+      <button id="hand">Крутнути човен руками 360° (18 с)</button>
+      <button id="reset">Перезапустити</button>
+    </div>
+    <p class="hint">Для K: натисни K, потім «Крутнути руками», дочекайся кінця і натисни K ще раз. Поставиш «гіро ×» 0.8 — побачиш, як K це виправляє.</p>
+
+    <h2>Параметри навігації (як <code>--set</code>)</h2>
+    <div id="cfg"></div>
+
+    <h2>Повідомлення човна</h2>
+    <div id="log"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d");
+let S = null, epoch = -1, trail = [], seenMsg = 0;
+let view = { cx: 0, cy: 0, sc: 8, zoom: 1 };
+
+/* ------------------------------ commands: same logic as client.py ------------------------------ */
+const STEP = 25, MAXV = 200;
+let throttle = 0, turn = 0, manual = false;
+function mix(t, u, m) {
+  const l = t + u, r = t - u, big = Math.max(Math.abs(l), Math.abs(r), m);
+  return [Math.trunc(l * m / big), Math.trunc(r * m / big)];
+}
+function send(line) { fetch("/cmd", { method: "POST", body: line }).catch(() => {}); }
+function sendManual() { const [l, r] = mix(throttle, turn, MAXV); send("M " + l + " " + r); }
+function press(k) {
+  const ang = +$("angle").value || 90, cr = +$("cruise").value || 80;
+  if ("wsadc".includes(k)) {
+    if (!manual) throttle = turn = 0;
+    manual = true;
+    if (k === "w") throttle += STEP; else if (k === "s") throttle -= STEP;
+    else if (k === "d") turn += STEP; else if (k === "a") turn -= STEP; else turn = 0;
+    throttle = Math.max(-MAXV, Math.min(MAXV, throttle)); turn = Math.max(-MAXV, Math.min(MAXV, turn));
+    sendManual();
+  } else if (k === " ") { throttle = turn = 0; manual = false; send("S"); }
+  else if (k === "b") send("SETHOME");
+  else if ("gjluhzky".includes(k)) {
+    if (manual) send("S");
+    throttle = turn = 0; manual = false;
+    send({ g: "GO " + cr, j: "TURN " + (-ang), l: "TURN " + ang, u: "TURN 180", h: "HOME",
+           z: "GYROCAL", k: "SCALECAL", y: "SPINTEST" }[k]);
+  }
+}
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if ("wsadcgjluhbzky ".includes(k) && k.length === 1) { e.preventDefault(); if (!e.repeat) press(k); }
+});
+document.querySelectorAll("button[data-k]").forEach(b => b.addEventListener("click", () => press(b.dataset.k)));
+setInterval(() => { if (manual) sendManual(); else send("P"); }, 100);    // heartbeat, like the real client
+
+/* ------------------------------ environment / config panels ------------------------------ */
+function envSend() {
+  const sp = +$("e_cur").value, dir = (+$("e_dir").value) * Math.PI / 180;
+  const body = { current_e: sp * Math.sin(dir), current_n: sp * Math.cos(dir), gps_noise: +$("e_gps").value,
+                 gyro_gain: +$("e_gain").value, deadband: +$("e_dead").value };
+  ["e_cur", "e_dir", "e_gps", "e_gain", "e_dead"].forEach(id => $(id + "v").textContent = $(id).value);
+  fetch("/env", { method: "POST", body: JSON.stringify(body) }).catch(() => {});
+}
+["e_cur", "e_dir", "e_gps", "e_gain", "e_dead"].forEach(id => $(id).addEventListener("input", envSend));
+$("hand").onclick = () => fetch("/hand", { method: "POST" });
+$("reset").onclick = () => { $("ov").style.display = "flex"; $("ov").textContent = "Перезапуск…";
+  fetch("/reset", { method: "POST" }); throttle = turn = 0; manual = false; };
+let cfgBuilt = false;
+function buildCfg(cfg) {
+  const box = $("cfg"); box.innerHTML = "";
+  Object.keys(cfg).forEach(k => {
+    const l = document.createElement("label"); l.innerHTML = "<span>" + k + "</span>";
+    const inp = document.createElement("input"); inp.type = "number"; inp.step = "any"; inp.id = "cfg_" + k;
+    inp.addEventListener("change", () => send("SET " + k + " " + inp.value));
+    l.appendChild(inp); box.appendChild(l);
+  });
+  cfgBuilt = true;
+}
+
+/* ------------------------------ state polling ------------------------------ */
+async function poll() {
+  try {
+    const r = await fetch("/state"); S = await r.json();
+    if (S.epoch !== epoch) { epoch = S.epoch; trail = []; seenMsg = 0; $("log").innerHTML = ""; }
+    trail.push([S.boat.e, S.boat.n]); if (trail.length > 6000) trail.shift();
+    $("ov").style.display = S.busy ? "flex" : "none"; if (S.busy) $("ov").textContent = "Калібрую гіроскоп…";
+    updatePanel();
+  } catch (e) { /* server stopped */ }
+  setTimeout(poll, 60);
+}
+function updatePanel() {
+  const b = S.boat, e = S.est;
+  $("mode").textContent = S.mode; $("mode").className = "chip " + S.mode;
+  $("hd").textContent = b.hd.toFixed(0) + "°";
+  $("eh").textContent = e.hdg === null ? "ще невідомий" : e.hdg.toFixed(0) + "°";
+  $("sp").textContent = b.v.toFixed(2) + " м/с";
+  $("ds").textContent = e.dist === null ? "–" : e.dist + " м @" + e.bearing + "°";
+  $("ga").textContent = e.gps_age === null ? "нема" : e.gps_age + " с";
+  $("gs").textContent = e.scale.toFixed(2) + (e.cal ? "" : " (не калібр.)");
+  const bar = (el, v) => { const w = Math.min(100, Math.abs(v) / 255 * 100) / 2;
+    el.style.left = v >= 0 ? "50%" : (50 - w) + "%"; el.style.width = w + "%"; };
+  bar($("bl"), S.cmd[0]); bar($("br"), S.cmd[1]);
+  $("hand").textContent = S.hand > 0 ? "Крутимо… ще " + S.hand + " с" : "Крутнути човен руками 360° (18 с)";
+  if (!cfgBuilt) buildCfg(S.cfg);
+  Object.keys(S.cfg).forEach(k => { const i = $("cfg_" + k); if (i && document.activeElement !== i) i.value = S.cfg[k]; });
+  const log = $("log");
+  S.msgs.filter(m => m.id > seenMsg).forEach(m => { const d = document.createElement("div"); d.textContent = m.text;
+    log.appendChild(d); seenMsg = m.id; log.scrollTop = log.scrollHeight; });
+}
+
+/* ------------------------------ drawing ------------------------------ */
+function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function resize() { const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  cv.width = r.width * d; cv.height = r.height * d; ctx.setTransform(d, 0, 0, d, 0, 0); }
+window.addEventListener("resize", resize); resize();
+cv.addEventListener("wheel", e => { e.preventDefault(); view.zoom = Math.max(.3, Math.min(5, view.zoom * (e.deltaY < 0 ? 1.12 : .89))); }, { passive: false });
+
+function fitView(W, H) {
+  const pts = [[0, 0], [S.boat.e, S.boat.n]];
+  if (S.est.home) pts.push(S.est.home);
+  for (let i = 0; i < trail.length; i += 5) pts.push(trail[i]);
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  pts.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
+  const w = Math.max(x1 - x0, 40), h = Math.max(y1 - y0, 40);
+  const sc = Math.min((W - 120) / w, (H - 120) / h) * view.zoom;
+  const k = 0.12;
+  view.cx += ((x0 + x1) / 2 - view.cx) * k; view.cy += ((y0 + y1) / 2 - view.cy) * k; view.sc += (sc - view.sc) * k;
+}
+function draw() {
+  requestAnimationFrame(draw);
+  const W = cv.clientWidth, H = cv.clientHeight;
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, css("--water1")); g.addColorStop(1, css("--water2"));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  if (!S) return;
+  fitView(W, H);
+  const X = e => W / 2 + (e - view.cx) * view.sc, Y = n => H / 2 - (n - view.cy) * view.sc;
+
+  // grid
+  const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500]; let st = steps.find(s => s * view.sc >= 70) || 500;
+  ctx.lineWidth = 1; ctx.strokeStyle = css("--grid"); ctx.fillStyle = css("--gridtxt"); ctx.font = "11px sans-serif";
+  const eMin = view.cx - W / 2 / view.sc, eMax = view.cx + W / 2 / view.sc, nMin = view.cy - H / 2 / view.sc, nMax = view.cy + H / 2 / view.sc;
+  for (let e = Math.ceil(eMin / st) * st; e <= eMax; e += st) { ctx.beginPath(); ctx.moveTo(X(e), 0); ctx.lineTo(X(e), H); ctx.stroke(); ctx.fillText(e + " м", X(e) + 3, H - 4); }
+  for (let n = Math.ceil(nMin / st) * st; n <= nMax; n += st) { ctx.beginPath(); ctx.moveTo(0, Y(n)); ctx.lineTo(W, Y(n)); ctx.stroke(); ctx.fillText(n + " м", 4, Y(n) - 3); }
+  ctx.fillStyle = css("--gridtxt"); ctx.font = "bold 12px sans-serif"; ctx.fillText("↑ пн", W - 44, 22);
+
+  // trail
+  ctx.lineWidth = 2; ctx.strokeStyle = css("--trail"); ctx.lineJoin = "round"; ctx.beginPath();
+  trail.forEach((p, i) => i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))); ctx.stroke();
+  // gps fixes
+  ctx.fillStyle = css("--fix"); S.fixes.forEach(p => { ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 2.5, 0, 6.3); ctx.fill(); });
+  // true start (cross)
+  ctx.strokeStyle = css("--home"); ctx.lineWidth = 2; const sx = X(0), sy = Y(0);
+  ctx.beginPath(); ctx.moveTo(sx - 6, sy); ctx.lineTo(sx + 6, sy); ctx.moveTo(sx, sy - 6); ctx.lineTo(sx, sy + 6); ctx.stroke();
+  // estimated home + arrival radius
+  if (S.est.home) {
+    const hx = X(S.est.home[0]), hy = Y(S.est.home[1]);
+    ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = css("--home");
+    ctx.beginPath(); ctx.arc(hx, hy, Math.max(6, S.cfg.arrive_radius * view.sc), 0, 6.3); ctx.stroke();
+    if (S.mode === "HOME") { ctx.beginPath(); ctx.moveTo(X(S.boat.e), Y(S.boat.n)); ctx.lineTo(hx, hy); ctx.stroke(); }
+    ctx.setLineDash([]); ctx.fillStyle = css("--home"); ctx.font = "bold 12px sans-serif"; ctx.fillText("дім", hx + 8, hy - 8);
+  }
+  // boat + estimated heading
+  const bx = X(S.boat.e), by = Y(S.boat.n), a = S.boat.hd * Math.PI / 180;
+  if (S.est.hdg !== null) {
+    const ea = S.est.hdg * Math.PI / 180; ctx.setLineDash([6, 4]); ctx.strokeStyle = css("--est"); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + Math.sin(ea) * 56, by - Math.cos(ea) * 56); ctx.stroke(); ctx.setLineDash([]);
+  }
+  ctx.save(); ctx.translate(bx, by); ctx.rotate(a);
+  ctx.fillStyle = css("--boat"); ctx.beginPath(); ctx.moveTo(0, -15); ctx.lineTo(9, 11); ctx.lineTo(0, 6); ctx.lineTo(-9, 11); ctx.closePath(); ctx.fill();
+  // propeller thrust indicators
+  const L = S.cmd[0] / 255, R = S.cmd[1] / 255; ctx.fillStyle = css("--trail"); ctx.globalAlpha = .7;
+  ctx.fillRect(-9, 11, 4, Math.max(1, Math.abs(L) * 18) * (L >= 0 ? 1 : -1)); ctx.fillRect(5, 11, 4, Math.max(1, Math.abs(R) * 18) * (R >= 0 ? 1 : -1));
+  ctx.restore();
+}
+poll(); draw();
+</script>
+</body>
+</html>
